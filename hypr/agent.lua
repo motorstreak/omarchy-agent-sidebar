@@ -71,6 +71,11 @@ local defaults = {
   -- and pinned, as Omarchy's SUPER + O) or "docked" (the Dock plugin's).
   -- Outside a sidebar, SUPER + ALT + A goes to it, and from it back.
   open_as = "sidebar",
+  -- Trackpad scrolling speed in its windows (Hyprland's scroll_touchpad), or
+  -- false to leave Hyprland's. Omarchy speeds up its own terminals (foot 1.5),
+  -- matched by their class, which the agent's windows don't share: without
+  -- this, a trackpad scrolls them at the bare touchpad rate and feels laggy.
+  touchpad_scroll = 3.0,
 }
 local OPEN_AS = { sidebar = true, tiled = true, floating = true, popped = true, docked = true }
 
@@ -110,6 +115,10 @@ do
     problems[#problems + 1] = 'open_as must be "sidebar", "tiled", "floating", "popped" or "docked"'
     config.open_as = defaults.open_as
   end
+  if config.touchpad_scroll and config.touchpad_scroll <= 0 then
+    problems[#problems + 1] = "touchpad_scroll must be more than 0, or false"
+    config.touchpad_scroll = defaults.touchpad_scroll
+  end
   if #problems > 0 then
     notify("Problems in ~/.config/omarchy/agent-sidebar.lua: " .. table.concat(problems, "; "))
   end
@@ -144,6 +153,8 @@ local function open_rules()
   rule("agent-sidebar-in-sidebar", mode == "sidebar", { float = true, workspace = "special:sidebar" })
   rule("agent-sidebar-tiled", mode == "tiled" or mode == "popped" or mode == "docked", { tile = true })
   rule("agent-sidebar-floating", mode == "floating", { float = true, center = true })
+  rule("agent-sidebar-touchpad-scroll", config.touchpad_scroll ~= false,
+    { scroll_touchpad = config.touchpad_scroll or defaults.touchpad_scroll })
   -- For bin/agent-sidebar, which raises the sidebars' dim only for a sidebar.
   os.execute("mkdir -p " .. quote(state_dir))
   local f = io.open(state_dir .. "/open-as", "w")

@@ -95,6 +95,7 @@ return {
   reset = "SUPER + ALT + R",
   escape = false,                   -- true: Super + Escape in it hides it (instead of the system menu)
   open_as = "sidebar",              -- or "tiled", "floating", "popped" (Super + O's), "docked" (Dock plugin)
+  touchpad_scroll = 3.0,            -- trackpad scrolling speed in its windows; false: Hyprland's
 }
 ```
 
@@ -102,6 +103,11 @@ return {
 goes to the agent's window (bringing up its workspace) and, pressed there,
 back to the window you were in. With the Window Style plugin it's also on its
 panel's All windows tab, as "Agent opens as", which saves it here.
+
+`touchpad_scroll` matters because Omarchy speeds up trackpad scrolling only in
+windows with its terminals' class (foot's 1.5), and the agent's terminal has its
+own. Without it, a trackpad scrolls the agent at the bare touchpad rate, which
+feels like lag in a full-screen agent such as Claude Code.
 
 Any key can be set to `false` to leave it unbound. Mistakes in the file are
 shown as an "Agent Sidebar" notification. The look of the sidebar itself
