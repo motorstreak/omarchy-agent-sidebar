@@ -34,8 +34,8 @@ In the sidebar, every key of the Sidebar plugin works as in any other sidebar.
 
 ## The session list
 
-`Super + Alt + C` lists the sessions the sidebar started, newest first (up
-to 100), with **New session** always on top:
+`Super + Alt + C` lists the sessions the sidebar started, newest first (the
+newest 100, plus every one in a category), with **New session** always on top:
 
 - Press `Enter` straight away for a new session named with the date and time.
 - Type to search the sessions' names and prompts (every word, any order). The
@@ -53,6 +53,23 @@ message yet), and is in the list to come back to. Each running session is also
 one of your sidebars for `Super + Tab`. Sessions show up once they have a
 message, and in Claude's `/resume` picker too; renaming one with Claude's
 `/rename` keeps it in the list.
+
+### Categories
+
+The column at the left has your categories. The one chosen there is what's
+listed and searched, and a **New session** started there goes in it. The list
+opens on **All sessions**, where each session's category is beside its time. A
+session is in one category or none. The line at the foot says what the keys do.
+
+- `Left` goes to the categories, `Up`/`Down` choose one, `Right` or `Enter` goes
+  back to its sessions (so `Enter` again starts a new one in it). Or click one.
+- **New category** at the end of the column makes one: type its name, `Enter`.
+- To move a session, drag it onto a category; or press `Ctrl + M` on it (or
+  right-click it), choose a category (or **No category**, or **New category**)
+  and press `Enter`.
+- In the categories, `F2` renames and `Delete` deletes (asking first), as do the
+  pencil and bin on the row under the pointer. Deleting a category keeps its
+  sessions, in no category.
 
 ## Claude Code
 
@@ -128,7 +145,8 @@ the agent to the Sidebar plugin as a kind of sidebar (`SIDEBAR_KINDS`), opens
 its windows floating on `special:sidebar` for the Sidebar plugin to take in,
 and binds the keys. `bin/agent-sidebar` starts the agent and gathers the
 session list, which `SessionPicker.qml` shows. State (the pinned Claude
-session, the sessions started here) lives in
+session, the sessions started here, their categories) lives in
 `$XDG_STATE_HOME/omarchy-agent-sidebar/` (normally `~/.local/state`); before
 this plugin it was the Sidebar plugin's `omarchy-sidebar/agent`, which is moved
-over on first run.
+over on first run. `sessions` and `categories` there only ever get lines added,
+so two machines' copies can be merged by keeping the lines of both.

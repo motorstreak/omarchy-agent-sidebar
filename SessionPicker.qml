@@ -12,6 +12,10 @@ import qs.Ui
 // empty search it's named with the date and time, otherwise with what was
 // typed. A question handed off from another session waits under it. Picking
 // runs bin/agent-sidebar again (new, new --handoff, open).
+//
+// Categories are in a column at the left; the one chosen there is what's listed
+// and where a new session goes. They're made, renamed and deleted in place.
+// Changes show here at once and are saved by bin/agent-sidebar (category).
 Scope {
   id: root
 
@@ -20,22 +24,57 @@ Scope {
   property string script: ""
   property string monitor: ""
   property string handoff: "" // a waiting question's session name
-  property var sessions: [] // [{ id, title, detail, current, time }], newest first
+  property var sessions: [] // [{ id, title, detail, current, time, category }], newest first
+  property var categories: [] // [{ id, name }]
   property string filter: ""
   property int index: 0
   property string stamp: "" // the date and time a new session is named with
 
   readonly property string name: filter.trim().replace(/\s+/g, " ").slice(0, 80)
 
-  // Every word of the search, in any order, in the name or the prompts.
-  function matching(search) {
+  // What's listed: "" all sessions, "-" those in no category, or a category's id.
+  property string category: ""
+  // The arrow keys are in the categories, on this row of them.
+  property bool side: false
+  property int sideIndex: 0
+  // In place in the categories: a new one being named ("add") or the one being
+  // renamed (its id), and what's typed; the one asked about before deleting.
+  property string editing: ""
+  property string draft: ""
+  property string note: ""
+  property string confirming: ""
+  // The session a category is being picked for, and the one being dragged there.
+  property var moving: null
+  property var dragged: null
+  property int dropIndex: -1
+
+  readonly property var sideRows: {
+    var rows = [{ key: "", name: "All sessions", icon: "󰕲" }]
+    for (var i = 0; i < categories.length; i++)
+      rows.push({ key: categories[i].id, name: categories[i].name, icon: "󰉋" })
+    if (categories.length > 0) rows.push({ key: "-", name: "No category", icon: "󰉖" })
+    rows.push({ key: "+", name: "New category", icon: "󰐕" })
+    return rows
+  }
+
+  function isCategory(key) { return key !== "" && key !== "-" && key !== "+" }
+
+  function categoryName(id) {
+    for (var i = 0; i < categories.length; i++) if (categories[i].id === id) return categories[i].name
+    return ""
+  }
+
+  // Every word of the search, in any order, in the name or the prompts of the
+  // sessions in one category (as `category`).
+  function matching(search, key) {
     var words = search.toLowerCase().split(/\s+/).filter(function(w) { return w !== "" })
     return sessions.filter(function(s) {
+      if (key === "-" ? s.category !== "" : key !== "" && s.category !== key) return false
       var text = (s.title + " " + s.detail).toLowerCase()
       return words.every(function(w) { return text.indexOf(w) >= 0 })
     })
   }
-  readonly property var matches: matching(filter)
+  readonly property var matches: matching(filter, category)
   readonly property bool handoffShown: handoff !== "" && (filter === ""
     || handoff.toLowerCase().indexOf(filter.toLowerCase().trim()) >= 0)
   // The rows always on top: "New session", then any handed-off question.
@@ -48,7 +87,18 @@ Scope {
     script = String(p.script || "")
     monitor = String(p.monitor || "")
     handoff = String(p.handoff || "")
-    sessions = Array.isArray(p.sessions) ? p.sessions : []
+    categories = Array.isArray(p.categories) ? p.categories : []
+    sessions = (Array.isArray(p.sessions) ? p.sessions : []).map(function(s) {
+      s.category = String(s.category || "")
+      return s
+    })
+    category = ""
+    side = false
+    sideIndex = 0
+    stopAsking()
+    moving = null
+    dragged = null
+    dropIndex = -1
     stamp = Qt.formatDateTime(new Date(), "yyyy-MM-dd HH:mm")
     filter = ""
     index = handoff !== "" ? 1 : 0
@@ -59,9 +109,11 @@ Scope {
   // Typing: the best match, or "New session" when nothing matches. Cleared:
   // "New session" (or the waiting question), as the key always started one.
   // (Worked out afresh: the bindings above may not have caught up yet.)
-  onFilterChanged: {
+  onFilterChanged: resetIndex()
+  onCategoryChanged: resetIndex()
+  function resetIndex() {
     var handoffToo = handoff !== "" && (filter === "" || handoff.toLowerCase().indexOf(filter.toLowerCase().trim()) >= 0)
-    index = filter === "" ? (handoffToo ? 1 : 0) : (matching(filter).length > 0 ? (handoffToo ? 2 : 1) : 0)
+    index = filter === "" ? (handoffToo ? 1 : 0) : (matching(filter, category).length > 0 ? (handoffToo ? 2 : 1) : 0)
   }
 
   function move(step) {
@@ -75,10 +127,11 @@ Scope {
   function commit() {
     if (!open) return
     open = false
+    var args = isCategory(category) ? ["new", "--category", category] : ["new"]
     if (index === 0) {
-      run(name === "" ? ["new"] : ["new", "--", name])
+      run(name === "" ? args : args.concat(["--", name]))
     } else if (index === 1 && handoffShown) {
-      run(["new", "--handoff"])
+      run(args.concat(["--handoff"]))
     } else {
       var s = matches[index - pinned]
       if (s) run(["open", s.id, s.title])
@@ -89,9 +142,219 @@ Scope {
     open = false
   }
 
+  // ---------------------------------------------------------- categories
+
+  function sideRowOf(key) {
+    for (var i = 0; i < sideRows.length; i++) if (sideRows[i].key === key) return i
+    return 0
+  }
+
+  function stopAsking() {
+    editing = ""
+    draft = ""
+    note = ""
+    confirming = ""
+  }
+
+  // Leaves naming, deleting and moving as they were, back in the sessions.
+  function leaveSide() {
+    stopAsking()
+    moving = null
+    side = false
+  }
+
+  // Up and down the categories. The list follows, except while picking one for
+  // a session: that can go anywhere but to "All sessions".
+  function moveSide(step) {
+    var first = moving ? 1 : 0
+    sideIndex = Math.max(first, Math.min(sideRows.length - 1, sideIndex + step))
+    if (!moving && sideRows[sideIndex].key !== "+") category = sideRows[sideIndex].key
+  }
+
+  // Enter on, or a click on, a row of the categories.
+  function pickSide(i) {
+    var row = sideRows[i]
+    if (!row) return
+    stopAsking()
+    if (row.key === "+") {
+      startEditing("add")
+    } else if (moving) {
+      if (row.key === "") return
+      fileSession(moving, row.key === "-" ? "" : row.key)
+      leaveSide()
+    } else {
+      category = row.key
+      side = false
+    }
+  }
+
+  function startEditing(what) {
+    stopAsking()
+    side = true
+    sideIndex = sideRowOf(what === "add" ? "+" : what)
+    draft = what === "add" ? "" : categoryName(what)
+    editing = what
+  }
+
+  function commitEditing() {
+    var typed = draft.trim().replace(/\s+/g, " ").slice(0, 40)
+    if (typed === "") return
+    var same = categories.filter(function(c) { return c.name.toLowerCase() === typed.toLowerCase() && c.id !== editing })[0]
+    if (same && editing !== "add") {
+      note = "There's already a \"" + same.name + "\""
+      return
+    }
+    var id = editing === "add" ? (same ? same.id : "c" + Date.now().toString(36)) : editing
+    if (!same && typed !== categoryName(id)) {
+      categories = editing === "add" ? categories.concat([{ id: id, name: typed }])
+        : categories.map(function(c) { return c.id === id ? { id: id, name: typed } : c })
+      run(["category", "name", id, typed])
+    }
+    // A new one is for the session being moved, or else to start one in.
+    if (moving) fileSession(moving, id)
+    else category = id
+    leaveSide()
+  }
+
+  function askDelete(id) {
+    stopAsking()
+    side = true
+    sideIndex = sideRowOf(id)
+    confirming = id
+  }
+
+  function deleteCategory() {
+    var id = confirming
+    stopAsking()
+    if (category === id) category = ""
+    sessions = sessions.map(function(s) { return s.category === id ? Object.assign({}, s, { category: "" }) : s })
+    categories = categories.filter(function(c) { return c.id !== id })
+    sideIndex = sideRowOf(category)
+    run(["category", "delete", id])
+  }
+
+  function startMoving(s) {
+    if (!s) return
+    stopAsking()
+    moving = s
+    side = true
+    sideIndex = s.category !== "" ? sideRowOf(s.category) : 1
+  }
+
+  function fileSession(s, id) {
+    if (s.category === id) return
+    sessions = sessions.map(function(o) { return o.id === s.id ? Object.assign({}, o, { category: id }) : o })
+    index = Math.min(index, pinned + matching(filter, category).length - 1)
+    run(["category", "file", s.id].concat(id === "" ? [] : [id]))
+  }
+
+  // A session dropped on row i of the categories.
+  function drop(s, i) {
+    var row = sideRows[i]
+    if (!row || row.key === "") return
+    if (row.key === "+") {
+      startMoving(s)
+      startEditing("add")
+    } else {
+      fileSession(s, row.key === "-" ? "" : row.key)
+    }
+  }
+
+  // ---------------------------------------------------------------- keys
+
+  // The text after a key typed into it, or null if the key isn't for text.
+  function typed(value, key, modifiers, text) {
+    if (key === Qt.Key_Backspace)
+      return (modifiers & Qt.ControlModifier) ? value.replace(/\S*\s*$/, "") : value.slice(0, -1)
+    if (key === Qt.Key_U && (modifiers & Qt.ControlModifier)) return ""
+    if (text && text.length === 1 && text.charCodeAt(0) >= 32 && text.charCodeAt(0) !== 127
+        && (modifiers === Qt.NoModifier || modifiers === Qt.ShiftModifier)) return value + text
+    return null
+  }
+
+  // True if the key was used.
+  function press(key, modifiers, text) {
+    var enter = key === Qt.Key_Return || key === Qt.Key_Enter
+    var step = key === Qt.Key_Up || key === Qt.Key_Backtab ? -1 : key === Qt.Key_Down || key === Qt.Key_Tab ? 1 : 0
+    var after
+
+    if (confirming !== "") {
+      if (enter) deleteCategory()
+      else if (key === Qt.Key_Escape) stopAsking()
+      return true
+    }
+    if (editing !== "") {
+      if (enter) commitEditing()
+      else if (key === Qt.Key_Escape) stopAsking()
+      else if ((after = typed(draft, key, modifiers, text)) !== null) {
+        draft = after.slice(0, 40)
+        note = ""
+      }
+      return true
+    }
+    if (moving) {
+      if (enter) pickSide(sideIndex)
+      else if (key === Qt.Key_Escape) leaveSide()
+      else if (step !== 0) moveSide(step)
+      return true
+    }
+    if (side) {
+      var row = sideRows[sideIndex]
+      if (key === Qt.Key_Escape || key === Qt.Key_Right) side = false
+      else if (enter) pickSide(sideIndex)
+      else if (step !== 0) moveSide(step)
+      else if (key === Qt.Key_F2 && isCategory(row.key)) startEditing(row.key)
+      else if (key === Qt.Key_Delete && isCategory(row.key)) askDelete(row.key)
+      else if ((after = typed(filter, key, modifiers, text)) !== null) {
+        side = false
+        filter = after
+      } else return false
+      return true
+    }
+
+    if (key === Qt.Key_Escape) {
+      if (filter) filter = ""
+      else cancel()
+    } else if (enter) commit()
+    else if (step !== 0) move(step)
+    else if (key === Qt.Key_PageUp) move(-8)
+    else if (key === Qt.Key_PageDown) move(8)
+    else if (key === Qt.Key_Left) {
+      sideIndex = sideRowOf(category)
+      side = true
+    } else if (key === Qt.Key_M && (modifiers & Qt.ControlModifier)) startMoving(matches[index - pinned])
+    else if ((after = typed(filter, key, modifiers, text)) !== null) filter = after
+    else return false
+    return true
+  }
+
+  // What the keys do right now, at the foot of the list.
+  readonly property string hint: {
+    if (note !== "") return note
+    if (confirming !== "") {
+      var n = matching("", confirming).length
+      return "Delete \"" + categoryName(confirming) + "\"? "
+        + (n === 0 ? "" : n === 1 ? "Its session stays, in no category. " : "Its " + n + " sessions stay, in no category. ")
+        + "Enter deletes, Esc keeps it"
+    }
+    if (editing !== "") return "Type a name · Enter saves · Esc cancels"
+    if (moving) return "Move \"" + (moving.title.length > 40 ? moving.title.slice(0, 39) + "…" : moving.title) + "\" to… ↑ ↓ choose · Enter moves · Esc cancels"
+    if (side) return isCategory((sideRows[sideIndex] || { key: "" }).key)
+      ? "→ sessions · F2 renames · Delete deletes" : "→ sessions · ↑ ↓ choose"
+    return index >= pinned ? "← categories · Ctrl + M or drag: move to a category" : "← categories"
+  }
+
   IpcHandler {
     target: "agent-sidebar-sessions"
     function open(payload: string): string { root.show(payload); return "ok" }
+    // The same from a file, for lists too long for a command's argument.
+    function load(path: string): string {
+      payloadFile.path = path
+      payloadFile.reload()
+      payloadFile.waitForJob()
+      root.show(payloadFile.text())
+      return "ok"
+    }
     function state(): string { return (root.open ? "open " : "closed ") + root.index + " " + root.count + " " + root.filter }
     // For tests: type, press Enter, or close.
     function type(text: string): string { root.filter = text; return "ok" }
@@ -102,6 +365,11 @@ Scope {
       if (root.handoffShown) out.push("handoff: " + root.handoff)
       return out.concat(root.matches.map(function(s) { return s.title })).join("\n")
     }
+  }
+
+  FileView {
+    id: payloadFile
+    blockLoading: true
   }
 
   PanelWindow {
@@ -127,8 +395,14 @@ Scope {
     readonly property int padding: Style.spacing.panelPadding
     readonly property int spacing: Style.spacing.md
     readonly property int maxHeight: Math.min(Style.space(640), height - Style.gapsOut * 2)
-    readonly property int chrome: padding * 2 + headerHeight + spacing
-    readonly property int fullHeight: Math.min(maxHeight, chrome + root.count * rowHeight)
+    readonly property int hintHeight: Style.font.bodySmall + Style.spacing.controlPaddingY * 2
+    readonly property int chrome: padding * 2 + headerHeight + hintHeight + spacing * 2
+    readonly property int sideWidth: Math.min(Style.space(230), Math.round(card.width * 0.34))
+    readonly property int sideRowHeight: Math.max(Style.space(38), Style.font.body + Style.spacing.rowPaddingX * 2)
+    // Room for every session and category, whatever's chosen or searched for,
+    // so the card stays the same size.
+    readonly property int fullHeight: Math.min(maxHeight, chrome + Math.max(
+      (root.sessions.length + (root.handoff !== "" ? 2 : 1)) * rowHeight, root.sideRows.length * sideRowHeight))
 
     Rectangle {
       anchors.fill: parent
@@ -143,11 +417,10 @@ Scope {
     BorderSurface {
       id: card
 
-      width: Math.min(Style.space(620), panel.width - Style.gapsOut * 2)
+      width: Math.min(Style.space(860), panel.width - Style.gapsOut * 2)
       height: panel.fullHeight
       anchors.horizontalCenter: parent.horizontalCenter
-      // Where a full card's top would be, whatever its height, so the search
-      // line stays put as the list shrinks.
+      // Where a full card's top would be, whatever its height.
       y: Math.max(Style.gapsOut, Math.round((panel.height - panel.maxHeight) / 2))
       radius: Style.cornerRadius
       // Nearly solid: Omarchy's menus are see-through (the theme's
@@ -166,50 +439,60 @@ Scope {
         focus: true
 
         Keys.onPressed: function(event) {
-          if (event.key === Qt.Key_Escape) {
-            if (root.filter) root.filter = ""
-            else root.cancel()
-          } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-            root.commit()
-          } else if (event.key === Qt.Key_Up || event.key === Qt.Key_Backtab) {
-            root.move(-1)
-          } else if (event.key === Qt.Key_Down || event.key === Qt.Key_Tab) {
-            root.move(1)
-          } else if (event.key === Qt.Key_PageUp) {
-            root.move(-8)
-          } else if (event.key === Qt.Key_PageDown) {
-            root.move(8)
-          } else if (event.key === Qt.Key_Backspace) {
-            root.filter = (event.modifiers & Qt.ControlModifier) ? root.filter.replace(/\S*\s*$/, "") : root.filter.slice(0, -1)
-          } else if (event.key === Qt.Key_U && (event.modifiers & Qt.ControlModifier)) {
-            root.filter = ""
-          } else if (event.text && event.text.length === 1 && event.text.charCodeAt(0) >= 32
-              && event.text.charCodeAt(0) !== 127
-              && (event.modifiers === Qt.NoModifier || event.modifiers === Qt.ShiftModifier)) {
-            root.filter += event.text
-          } else {
-            return
-          }
-          event.accepted = true
+          event.accepted = root.press(event.key, event.modifiers, event.text)
         }
       }
 
-      Column {
-        anchors.fill: parent
+      ListView {
+        id: sideList
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: hintText.top
         anchors.margins: panel.padding
+        anchors.bottomMargin: panel.spacing
+        width: panel.sideWidth
+        clip: true
+        model: root.sideRows
+        boundsBehavior: Flickable.StopAtBounds
+        currentIndex: root.sideIndex
+        highlightMoveDuration: 0
+        onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+        onModelChanged: Qt.callLater(function() { sideList.positionViewAtIndex(root.sideIndex, ListView.Contain) })
+        delegate: CategoryRow { width: ListView.view.width }
+      }
+
+      Rectangle {
+        id: divider
+        anchors.left: sideList.right
+        anchors.leftMargin: panel.padding / 2
+        anchors.top: sideList.top
+        anchors.bottom: sideList.bottom
+        width: 1
+        color: Commons.Color.menu.text
+        opacity: 0.14
+      }
+
+      Column {
+        anchors.left: divider.right
+        anchors.leftMargin: panel.padding / 2
+        anchors.right: parent.right
+        anchors.rightMargin: panel.padding
+        anchors.top: sideList.top
+        anchors.bottom: sideList.bottom
         spacing: panel.spacing
 
         Text {
           width: parent.width
           height: panel.headerHeight
+          leftPadding: Style.space(8)
           verticalAlignment: Text.AlignVCenter
           textFormat: Text.PlainText
-          text: root.filter || "Claude sessions…"
+          text: root.filter || (root.isCategory(root.category) ? "Search " + root.categoryName(root.category) + "…" : "Claude sessions…")
           color: Commons.Color.menu.text
           opacity: root.filter ? 1 : 0.58
           font.family: Style.font.menuFamily
           font.pixelSize: Style.font.heading
-          elide: Text.ElideLeft
+          elide: root.filter ? Text.ElideLeft : Text.ElideRight
         }
 
         Column {
@@ -219,7 +502,8 @@ Scope {
             rowIndex: 0
             icon: "󰐕"
             label: root.name === "" ? "New session" : "New session: " + root.name
-            detail: root.name === "" ? "Named " + root.stamp + "; type to name it" : "Starts a session with this name"
+            detail: (root.isCategory(root.category) ? "In " + root.categoryName(root.category) + ". " : "")
+              + (root.name === "" ? "Named " + root.stamp + "; type to name it" : "Starts a session with this name")
           }
 
           SessionRow {
@@ -227,7 +511,8 @@ Scope {
             rowIndex: 1
             icon: "󰁔"
             label: "Start \"" + root.handoff + "\" with your question"
-            detail: "A question handed off from another session"
+            detail: (root.isCategory(root.category) ? "In " + root.categoryName(root.category) + ". " : "")
+              + "A question handed off from another session"
           }
 
           ListView {
@@ -240,21 +525,76 @@ Scope {
             currentIndex: root.index - root.pinned
             highlightMoveDuration: 0
             onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
+            // Moving a session to a category remakes the list: stay at the row.
+            onModelChanged: Qt.callLater(function() {
+              if (root.index >= root.pinned) list.positionViewAtIndex(root.index - root.pinned, ListView.Contain)
+            })
 
             delegate: SessionRow {
               required property var modelData
               required property int index
               width: ListView.view.width
+              session: modelData
               rowIndex: index + root.pinned
               icon: "󰍩"
               label: modelData.title
               detail: modelData.detail
-              when: (modelData.current ? "current · " : "") + root.ago(modelData.time)
+              when: (modelData.current ? "current · " : "")
+                + (root.category === "" && modelData.category !== "" ? root.brief(root.categoryName(modelData.category)) + " · " : "")
+                + root.ago(modelData.time)
             }
           }
         }
       }
+
+      Text {
+        id: hintText
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.margins: panel.padding
+        height: panel.hintHeight
+        leftPadding: Style.space(8)
+        verticalAlignment: Text.AlignVCenter
+        textFormat: Text.PlainText
+        text: root.hint
+        color: root.confirming !== "" || root.note !== "" ? Commons.Color.urgent : Commons.Color.menu.text
+        opacity: root.confirming !== "" || root.note !== "" ? 1 : 0.58
+        font.family: Style.font.menuFamily
+        font.pixelSize: Style.font.bodySmall
+        elide: Text.ElideRight
+      }
+
+      // The session being dragged, by the pointer.
+      Rectangle {
+        id: ghost
+        visible: root.dragged !== null
+        width: Math.min(ghostText.implicitWidth, Style.space(260)) + Style.space(20)
+        height: ghostText.implicitHeight + Style.space(12)
+        radius: Style.cornerRadius
+        color: Commons.Color.menu.background
+        border.width: 1
+        border.color: Commons.Color.menu.selectedText
+
+        Text {
+          id: ghostText
+          anchors.fill: parent
+          anchors.leftMargin: Style.space(10)
+          anchors.rightMargin: Style.space(10)
+          verticalAlignment: Text.AlignVCenter
+          textFormat: Text.PlainText
+          text: root.dragged ? root.dragged.title : ""
+          color: Commons.Color.menu.text
+          font.family: Style.font.menuFamily
+          font.pixelSize: Style.font.body
+          elide: Text.ElideRight
+        }
+      }
     }
+  }
+
+  function brief(text) {
+    return text.length > 20 ? text.slice(0, 19) + "…" : text
   }
 
   // When a session last changed, as "5 min ago", "yesterday", "3 weeks ago".
@@ -274,8 +614,144 @@ Scope {
     var y = Math.floor(days / 365); return y + (y === 1 ? " year ago" : " years ago")
   }
 
+  // The chosen or highlighted row's colour: full where the arrow keys are,
+  // faint in the other column.
+  function rowColor(active) {
+    var c = Commons.Color.menu.selectedBackground
+    return active ? c : Qt.rgba(c.r, c.g, c.b, c.a * 0.45)
+  }
+
+  component CategoryRow: Rectangle {
+    id: cat
+
+    required property var modelData
+    required property int index
+    readonly property string key: modelData.key
+    readonly property bool cursor: root.side && root.sideIndex === index
+    readonly property bool chosen: root.category === key && !root.moving
+    readonly property bool dropHere: root.dragged !== null && root.dropIndex === index && key !== ""
+    readonly property bool lit: cursor || dropHere
+    readonly property bool edited: root.editing !== "" && root.editing === (key === "+" ? "add" : key)
+    readonly property bool asked: root.confirming !== "" && root.confirming === key
+    readonly property bool tools: root.isCategory(key) && !edited && !asked && !root.moving && root.dragged === null
+      && root.editing === "" && root.confirming === "" && (hover.hovered || cursor)
+    readonly property color ink: asked ? Commons.Color.urgent : lit || chosen ? Commons.Color.menu.selectedText : Commons.Color.menu.text
+
+    height: panel.sideRowHeight
+    radius: Style.cornerRadius
+    color: lit ? root.rowColor(true) : chosen ? root.rowColor(false) : "transparent"
+    // "All sessions" isn't somewhere a session can be moved to.
+    opacity: (root.moving || root.dragged !== null) && key === "" ? 0.35 : 1
+
+    HoverHandler { id: hover }
+
+    MouseArea {
+      anchors.fill: parent
+      onClicked: if (!cat.edited && !cat.asked) root.pickSide(cat.index)
+    }
+
+    Text {
+      id: catIcon
+      anchors.left: parent.left
+      anchors.leftMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(22)
+      horizontalAlignment: Text.AlignHCenter
+      textFormat: Text.PlainText
+      text: cat.modelData.icon
+      color: cat.ink
+      font.family: Style.font.menuFamily
+      font.pixelSize: Style.font.title
+    }
+
+    Text {
+      anchors.left: catIcon.right
+      anchors.leftMargin: Style.space(8)
+      anchors.right: catEnd.left
+      anchors.rightMargin: Style.space(6)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: cat.edited ? root.draft + "▏" : cat.asked ? "Delete?" : cat.modelData.name
+      color: cat.ink
+      opacity: cat.key === "+" && !cat.lit && !cat.edited ? 0.58 : 1
+      font.family: Style.font.menuFamily
+      font.pixelSize: Style.font.body
+      elide: cat.edited ? Text.ElideLeft : Text.ElideRight
+    }
+
+    Row {
+      id: catEnd
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+
+      RowButton {
+        visible: cat.tools
+        icon: "󰏫"
+        ink: cat.ink
+        onClicked: root.startEditing(cat.key)
+      }
+      RowButton {
+        visible: cat.tools
+        icon: "󰆴"
+        ink: cat.ink
+        onClicked: root.askDelete(cat.key)
+      }
+      RowButton {
+        visible: cat.asked || cat.edited
+        icon: "󰄬"
+        ink: cat.ink
+        onClicked: cat.asked ? root.deleteCategory() : root.commitEditing()
+      }
+      RowButton {
+        visible: cat.asked || cat.edited
+        icon: "󰅖"
+        ink: cat.ink
+        onClicked: root.stopAsking()
+      }
+      // How many sessions it has, of those the search finds.
+      Text {
+        visible: cat.key !== "+" && !cat.tools && !cat.asked && !cat.edited
+        textFormat: Text.PlainText
+        text: root.matching(root.filter, cat.key).length
+        color: cat.ink
+        opacity: 0.58
+        font.family: Style.font.menuFamily
+        font.pixelSize: Style.font.bodySmall
+      }
+    }
+  }
+
+  component RowButton: Text {
+    id: button
+    property string icon: ""
+    property color ink
+    signal clicked()
+
+    width: Style.space(24)
+    height: Style.space(24)
+    horizontalAlignment: Text.AlignHCenter
+    verticalAlignment: Text.AlignVCenter
+    textFormat: Text.PlainText
+    text: icon
+    color: ink
+    opacity: buttonMouse.containsMouse ? 1 : 0.58
+    font.family: Style.font.menuFamily
+    font.pixelSize: Style.font.body
+
+    MouseArea {
+      id: buttonMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      onClicked: button.clicked()
+    }
+  }
+
   component SessionRow: Rectangle {
     id: row
+
+    // The session, for one that can be moved to a category.
+    property var session: null
 
     property int rowIndex: 0
     property string icon: ""
@@ -284,12 +760,13 @@ Scope {
     property string trailing: ""
     // At the right of the title line.
     property string when: ""
-    readonly property bool current: rowIndex === root.index
+    readonly property bool marked: rowIndex === root.index
+    readonly property bool current: marked && !root.side
 
     width: parent ? parent.width : 0
     height: visible ? panel.rowHeight : 0
     radius: Style.cornerRadius
-    color: current ? Commons.Color.menu.selectedBackground : "transparent"
+    color: marked ? root.rowColor(current) : "transparent"
 
     Text {
       id: glyph
@@ -370,11 +847,56 @@ Scope {
       font.pixelSize: Style.font.bodySmall
     }
 
+    // Left: picks it; held and dragged: to a category. Right: pick a category.
     MouseArea {
+      id: rowMouse
       anchors.fill: parent
-      onClicked: {
+      acceptedButtons: Qt.LeftButton | Qt.RightButton
+      preventStealing: true // a drag moves the session, not the list
+
+      property point from
+      property bool wasDragged: false
+
+      onPressed: function(mouse) {
+        from = Qt.point(mouse.x, mouse.y)
+        wasDragged = false
+      }
+      onPositionChanged: function(mouse) {
+        if (!row.session || !(mouse.buttons & Qt.LeftButton)) return
+        if (!wasDragged) {
+          if (Math.abs(mouse.x - from.x) + Math.abs(mouse.y - from.y) < Style.space(12)) return
+          wasDragged = true
+          root.leaveSide()
+          root.index = row.rowIndex
+          root.dragged = row.session
+        }
+        var at = rowMouse.mapToItem(card, mouse.x, mouse.y)
+        ghost.x = at.x + Style.space(10)
+        ghost.y = at.y + Style.space(10)
+        var over = rowMouse.mapToItem(sideList, mouse.x, mouse.y)
+        root.dropIndex = sideList.contains(over) ? sideList.indexAt(over.x, over.y + sideList.contentY) : -1
+      }
+      onReleased: {
+        if (!wasDragged) return
+        var s = root.dragged, i = root.dropIndex
+        root.dragged = null
+        root.dropIndex = -1
+        // Later: it remakes the rows, this one too.
+        if (s && i >= 0) Qt.callLater(function() { root.drop(s, i) })
+      }
+      onCanceled: {
+        root.dragged = null
+        root.dropIndex = -1
+      }
+      onClicked: function(mouse) {
+        if (wasDragged) return
+        // A click away from naming, deleting or moving only leaves that.
+        var busy = root.editing !== "" || root.confirming !== "" || root.moving !== null
+        root.leaveSide()
+        if (busy) return
         root.index = row.rowIndex
-        root.commit()
+        if (mouse.button === Qt.RightButton) root.startMoving(row.session)
+        else root.commit()
       }
     }
   }

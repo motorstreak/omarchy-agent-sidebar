@@ -4,10 +4,10 @@
 #   agent-sidebar launch   open the sidebar
 #   agent-sidebar sessions SUPER + ALT + C. Claude: open the session list
 #                          (SessionPicker.qml). Other agents: start afresh
-#   agent-sidebar new [--] [NAME]
+#   agent-sidebar new [--category ID] [--] [NAME]
 #                          Claude, from the list: a new session named NAME
-#                          (none: the date and time)
-#   agent-sidebar new --handoff
+#                          (none: the date and time), in category ID
+#   agent-sidebar new [--category ID] --handoff
 #                          Claude, from the list: the session a waiting
 #                          question was handed off to
 #   agent-sidebar open ID NAME
@@ -20,6 +20,12 @@
 #                          straight away: Enter starts it; otherwise the next
 #                          SUPER + ALT + C (within an hour) offers it.
 #                          --no-ask: only the latter
+#   agent-sidebar category name ID NAME
+#   agent-sidebar category delete ID
+#   agent-sidebar category file SESSION [ID]
+#                          Claude, from the list: add or rename a category,
+#                          delete one (its sessions stay, without a category),
+#                          put a session in one (no ID: in none)
 #
 # Any agent runs through Omarchy's own launcher (`omarchy-agent --inline`), so it
 # starts exactly as SUPER + SHIFT + CTRL + A starts it. Claude Code is the
@@ -75,7 +81,65 @@ handoff_name=$state_dir/handoff-name
 handoff_prompt=$state_dir/handoff-prompt
 first_prompt=$state_dir/first-prompt
 
+# The session list's categories: a log that only gets lines added, so the
+# copies of two machines can be merged by keeping both sides' lines, in any
+# order. The newest line about a category or a session counts.
+#   <epoch ms> name   <category id> <name>
+#   <epoch ms> delete <category id>
+#   <epoch ms> file   <session id>  <category id, or empty for none>
+# (tab-separated)
+categories_file=$state_dir/categories
+
+log_category() {
+  local IFS=$'\t'
+  mkdir -p "$state_dir" && printf '%s\n' "$(date +%s%3N)"$'\t'"$*" >>"$categories_file"
+}
+
+# {"categories": [{id, name}], in the order they were added,
+#  "filed": {<session id>: <category id>}}
+read_categories() {
+  cat "$categories_file" 2>/dev/null | jq -cnR '
+    [inputs | split("\t") | select(length >= 3 and (.[0] | test("^[0-9]+$"))) | .[0] |= tonumber]
+    | sort_by(.[0])
+    | reduce .[] as $l ({names: {}, filed: {}};
+        if $l[1] == "name" and ($l[3] // "") != "" then
+          .names[$l[2]] = {name: $l[3], added: (.names[$l[2]].added // $l[0])}
+        elif $l[1] == "delete" then del(.names[$l[2]])
+        elif $l[1] == "file" then .filed[$l[2]] = ($l[3] // "")
+        else . end)
+    | .names as $names
+    | {categories: ($names | to_entries | sort_by(.value.added) | map({id: .key, name: .value.name})),
+       filed: (.filed | with_entries(select($names[.value] != null)))}'
+}
+
 case ${1:-} in
+category)
+  id=${3:-}
+  case ${2:-} in
+  name)
+    name=${4:-}
+    name=${name//[$'\t\n']/ }
+    if [[ $id =~ ^[a-z0-9]+$ && -n ${name// /} ]]; then
+      log_category name "$id" "${name:0:40}"
+      exit
+    fi
+    ;;
+  delete)
+    if [[ $id =~ ^[a-z0-9]+$ ]]; then
+      log_category delete "$id"
+      exit
+    fi
+    ;;
+  file)
+    if [[ $id =~ ^[0-9a-f-]{36}$ && ${4:-} =~ ^[a-z0-9]*$ ]]; then
+      log_category file "$id" "${4:-}"
+      exit
+    fi
+    ;;
+  esac
+  echo "Usage: agent-sidebar category name ID NAME | delete ID | file SESSION [ID]" >&2
+  exit 1
+  ;;
 handoff)
   ask=1
   if [[ ${2:-} == --no-ask ]]; then
@@ -239,9 +303,9 @@ sessions_file=$state_dir/sessions
 menu_cache=$state_dir/menu-cache
 
 # A new session, named $1 (default: the date and time): one line, no
-# surrounding spaces, at most 80 characters.
+# surrounding spaces, at most 80 characters. In category $2, if given.
 new_session() {
-  local id name=${1:-}
+  local id name=${1:-} category=${2:-}
   name=${name//$'\n'/ }
   name=$(sed -E 's/^[[:space:]]+|[[:space:]]+$//g' <<<"$name")
   name=${name:0:80}
@@ -251,6 +315,7 @@ new_session() {
   echo "$id" >"$state_dir/session-id"
   echo "$name" >"$state_dir/session-name"
   echo "$id" >>"$sessions_file"
+  if [[ -n $category ]]; then log_category file "$id" "$category"; fi
 }
 
 # A question waiting from `agent-sidebar handoff`, in the last hour: prints its
@@ -270,11 +335,13 @@ transcript() {
   [[ -f $projects/$1.jsonl ]] && echo "$projects/$1.jsonl"
 }
 
-# The newest sidebar sessions for the list, one per line:
+# The sidebar's sessions for the list, newest first: those in a category (their
+# ids are the arguments) and the newest 100 others. One per line:
 # "<id>\t<title>\t<prompts, newest first>\t<1 if current>\t<last change, epoch seconds>".
 list_sessions() {
-  local current f id title titles first messages prompt stamp cache cached count=0
-  local -A ours=()
+  local current f id title titles first messages prompt stamp cache cached count=0 seen=0
+  local -A ours=() filed=()
+  for id in "$@"; do filed[$id]=1; done
   current=$(cat "$state_dir/session-id" 2>/dev/null)
   if [[ -f $sessions_file ]]; then
     while IFS= read -r id; do
@@ -286,6 +353,8 @@ list_sessions() {
   while IFS= read -r f; do
     id=${f##*/}
     id=${id%.jsonl}
+    ((++seen))
+    [[ -z ${filed[$id]:-} ]] && ((seen > 300 || count >= 100)) && continue
     # What the list needs from a transcript (its first and last title, whether
     # it has a message, its typed prompts) is kept until the file changes:
     # reading them out of large transcripts is what made the list slow.
@@ -324,22 +393,27 @@ list_sessions() {
     ((messages)) || continue
     [[ -n $prompt ]] || prompt="(no typed prompts)"
     printf '%s\t%s\t%s\t%s\t%s\n' "$id" "${title//$'\t'/ }" "${prompt//$'\t'/ }" "$([[ $id == "$current" ]] && echo 1)" "${stamp%% *}"
-    ((++count >= 100)) && break
-  done < <(ls -t "$projects"/*.jsonl 2>/dev/null | head -300)
+    [[ -n ${filed[$id]:-} ]] || ((++count))
+  done < <(ls -t "$projects"/*.jsonl 2>/dev/null)
 }
 
-# Opens the session list (SessionPicker.qml) on the focused monitor.
+# Opens the session list (SessionPicker.qml) on the focused monitor. The list
+# goes through a file: a long one doesn't fit in a command's argument.
 show_sessions() {
-  local payload
-  payload=$(list_sessions | jq -Rn \
+  local categories filed payload=$state_dir/session-list.json
+  categories=$(read_categories)
+  mapfile -t filed < <(jq -r '.filed | keys[]' <<<"$categories")
+  list_sessions "${filed[@]}" | jq -Rn \
     --arg class "$class" \
     --arg script "$(readlink -f "$0")" \
     --arg monitor "$(hyprctl monitors -j | jq -r '.[] | select(.focused) | .name')" \
     --arg handoff "$(waiting_handoff)" \
-    '{class: $class, script: $script, monitor: $monitor, handoff: $handoff,
-      sessions: [inputs | split("\t") | {id: .[0], title: .[1], detail: .[2], current: (.[3] == "1"), time: (.[4] | tonumber? // 0)}]}')
-  if ! omarchy-shell -q agent-sidebar-sessions open "$payload" >/dev/null 2>&1 9>&-; then
-    notify "Couldn't open the session list; is the Agent Sidebar plugin enabled? (omarchy restart shell after installing)"
+    --slurpfile c <(echo "$categories") \
+    '{class: $class, script: $script, monitor: $monitor, handoff: $handoff, categories: $c[0].categories,
+      sessions: [inputs | split("\t") | {id: .[0], title: .[1], detail: .[2], current: (.[3] == "1"), time: (.[4] | tonumber? // 0),
+                                         category: ($c[0].filed[.[0]] // "")}]}' >"$payload"
+  if ! omarchy-shell -q agent-sidebar-sessions load "$payload" >/dev/null 2>&1 9>&-; then
+    notify "Couldn't open the session list; is the Agent Sidebar plugin enabled? (omarchy restart shell after installing or updating)"
   fi
 }
 
@@ -376,6 +450,15 @@ sessions)
 new)
   claude_only
   rm -f "$first_prompt"
+  category=""
+  if [[ ${2:-} == --category ]]; then
+    category=${3:-}
+    [[ $category =~ ^[a-z0-9]+$ ]] || {
+      echo "Usage: agent-sidebar new --category ID [--handoff | [--] NAME]" >&2
+      exit 1
+    }
+    shift 2
+  fi
   if [[ ${2:-} == --handoff ]]; then
     name=$(waiting_handoff) || {
       notify "The handed-off question is gone (they wait an hour)"
@@ -388,7 +471,7 @@ new)
     [[ ${2:-} == -- ]] && name=${3:-} || name=${2:-}
   fi
   leave_current || exit 1
-  new_session "$name"
+  new_session "$name" "$category"
   ;;
 open)
   claude_only
@@ -406,7 +489,7 @@ open)
   fi
   ;;
 *)
-  echo "Usage: agent-sidebar [launch|sessions|new [NAME|--handoff]|open ID NAME|handoff [--no-ask] NAME]" >&2
+  echo "Usage: agent-sidebar [launch|sessions|new [--category ID] [NAME|--handoff]|open ID NAME|handoff [--no-ask] NAME|category ...]" >&2
   exit 1
   ;;
 esac
@@ -430,8 +513,9 @@ if [[ $agent == claude ]]; then
     command=("${claude[@]}" --resume "$session")
   elif [[ -n $file || -f ${elsewhere[0]} ]]; then
     # No message yet, or filed under another folder (Claude won't resume it
-    # here): start a fresh session (with the same name) rather than reuse the id.
-    new_session "$name"
+    # here): start a fresh session (same name and category) rather than reuse
+    # the id.
+    new_session "$name" "$(read_categories | jq -r --arg s "$session" '.filed[$s] // empty')"
     command=("${claude[@]}" --session-id "$(<"$state_dir/session-id")" --name "$(<"$state_dir/session-name")")
   elif [[ -s $first_prompt ]]; then
     # A new session for a waiting question (new --handoff).
