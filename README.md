@@ -71,6 +71,11 @@ session is in one category or none. The line at the foot says what the keys do.
 - To move a session, drag it onto a category; or press `Ctrl + M` on it (or
   right-click it), choose a category (or **No category**; `Ctrl + N` for a new one)
   and press `Enter`.
+- A session in no category is put in one for you when its window closes (or
+  Claude quits): Claude Haiku reads its name and prompts and picks the category
+  that fits, or none. A session started from a handed-off question is put in
+  one straight away, from the question. A session you've put in a category (or
+  in none) by hand is left as it is.
 - In the categories, `F2` renames and `Delete` deletes (asking first), as do the
   pencil and bin on the row under the pointer. Deleting a category keeps its
   sessions, in no category.

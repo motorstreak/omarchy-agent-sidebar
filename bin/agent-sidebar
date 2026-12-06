@@ -26,6 +26,9 @@
 #                          Claude, from the list: add or rename a category,
 #                          delete one (its sessions stay, without a category),
 #                          put a session in one (no ID: in none)
+#   agent-sidebar autofile SESSION [ABOUT]
+#                          put a session in no category in the one Claude
+#                          Haiku picks (done when its window closes)
 #
 # Any agent runs through Omarchy's own launcher (`omarchy-agent --inline`), so it
 # starts exactly as SUPER + SHIFT + CTRL + A starts it. Claude Code is the
@@ -112,6 +115,58 @@ read_categories() {
        filed: (.filed | with_entries(select($names[.value] != null)))}'
 }
 
+# Agents keep sessions per directory; run where Omarchy's launcher does, so the
+# folder is trusted and sessions land in one place.
+work_dir=$HOME
+[[ -d $HOME/Work ]] && work_dir=$HOME/Work
+
+# Claude's folder for this directory's sessions: every character other than
+# an ASCII letter or digit becomes "-".
+projects=$claude_dir/projects/$(perl -CS -pe 's/[^a-zA-Z0-9\n]/-/g' <<<"$work_dir")
+
+# The session list's notes on each transcript (list_sessions).
+menu_cache=$state_dir/menu-cache
+
+# Puts session $1 in the category that fits it best, unless it has ever been
+# put in one (or in none) by hand or before: Claude Haiku picks one of the
+# categories, each shown with a few of its sessions' names, or none. $2, if
+# given, says what the session is about (a handed-off question, before there's
+# a transcript); otherwise its name and prompts are read from the transcript.
+autofile() {
+  local session=$1 about=${2:-} cats file title prompts choices answer
+  command -v claude >/dev/null || return 0
+  grep -qF $'\tfile\t'"$session"$'\t' "$categories_file" 2>/dev/null && return 0
+  cats=$(read_categories)
+  (($(jq '.categories | length' <<<"$cats"))) || return 0
+  if [[ -z $about ]]; then
+    file=$projects/$session.jsonl
+    [[ -f $file ]] || return 0
+    title=$(grep -F '"type":"custom-title"' "$file" | jq -r '.customTitle // empty' 2>/dev/null | tail -n1)
+    # The first six typed prompts and the last three, each cut to 300 characters.
+    prompts=$(grep -F '"message":{"role":"user","content":"' "$file" |
+      jq -nrR '[inputs | fromjson? | select(.type == "user" and .isMeta != true and (.message.content | type) == "string")
+                | .message.content | select(startswith("<") | not) | gsub("\\s+"; " ") | .[0:300]]
+               | (.[0:6] + (if length > 9 then .[-3:] else .[6:] end)) | map("- " + .) | join("\n")' 2>/dev/null)
+    [[ -n $prompts ]] || return 0
+    about="Name: $title"$'\n'"Prompts:"$'\n'"$prompts"
+  fi
+  choices=$(jq -r '.categories[] | .id + "\t" + .name' <<<"$cats" | while IFS=$'\t' read -r id name; do
+    examples=$(jq -r --arg c "$id" '.filed | to_entries[] | select(.value == $c) | .key' <<<"$cats" | tail -n 40 |
+      while read -r s; do sed -n 3p "$menu_cache/$s" 2>/dev/null; done | grep -v '^$' | tail -n 6 | paste -sd ';' | sed 's/;/; /g')
+    echo "$id: $name${examples:+ (for example: $examples)}"
+  done)
+  # No tools, settings, MCP servers or saved transcript: one quick answer.
+  answer=$(cd "${XDG_RUNTIME_DIR:-/tmp}" && timeout 120 claude -p --model haiku --no-session-persistence \
+    --tools "" --setting-sources "" --strict-mcp-config \
+    --system-prompt "You sort chat sessions into the user's categories. Reply with only the id of the category the session most likely belongs in; reply none only if it fits none of them." \
+    "Categories (id: name):"$'\n'"$choices"$'\n\n'"The session:"$'\n'"${about:0:3000}" </dev/null 2>/dev/null)
+  answer=$(tr -d '[:space:]' <<<"$answer")
+  jq -e --arg a "$answer" '.categories | any(.id == $a)' <<<"$cats" >/dev/null || return 0
+  # Put in one by hand while Haiku was asked: that stands.
+  grep -qF $'\tfile\t'"$session"$'\t' "$categories_file" 2>/dev/null && return 0
+  log_category file "$session" "$answer"
+}
+
 case ${1:-} in
 category)
   id=${3:-}
@@ -170,6 +225,30 @@ handoff)
   fi
   exit 0
   ;;
+run)
+  # Run in the agent's terminal: the command after "--" (Claude, on session
+  # $2), and once it's gone (quit, or its window closed) the session is put
+  # in a category in the background (autofile). Closing the window hangs up
+  # Claude and this alike; the trap keeps this going to do that.
+  session=${2:-}
+  [[ ${3:-} == -- ]] || exit 1
+  shift 3
+  trap : HUP TERM
+  "$@"
+  status=$?
+  if [[ $session =~ ^[0-9a-f-]{36}$ ]]; then
+    setsid -f "$(readlink -f "$0")" autofile "$session" </dev/null >/dev/null 2>&1 9>&-
+  fi
+  exit "$status"
+  ;;
+autofile)
+  [[ ${2:-} =~ ^[0-9a-f-]{36}$ ]] || {
+    echo "Usage: agent-sidebar autofile SESSION [ABOUT]" >&2
+    exit 1
+  }
+  autofile "$2" "${3:-}"
+  exit 0
+  ;;
 first-prompt)
   # Run in the sidebar's terminal: start the new session with the waiting
   # question. It comes from a file, so quotes and line breaks reach Claude
@@ -220,15 +299,6 @@ if omarchy-cmd-missing "$agent"; then
   notify "$agent (the Omarchy default agent) isn't installed. Choose another with: omarchy default agent <name>"
   exit 1
 fi
-
-# Agents keep sessions per directory; run where Omarchy's launcher does, so the
-# folder is trusted and sessions land in one place.
-work_dir=$HOME
-[[ -d $HOME/Work ]] && work_dir=$HOME/Work
-
-# Claude's folder for this directory's sessions: every character other than
-# an ASCII letter or digit becomes "-".
-projects=$claude_dir/projects/$(perl -CS -pe 's/[^a-zA-Z0-9\n]/-/g' <<<"$work_dir")
 
 # One instance at a time: a second run while the sidebar is still starting
 # would launch a second agent (on the same session, for Claude). The lock is
@@ -299,8 +369,6 @@ valid_uuid() {
 # Sessions this sidebar started, by id: the session picker lists these whatever
 # their names (older ones are recognised by their timestamp names).
 sessions_file=$state_dir/sessions
-# The session list's notes on each transcript (list_sessions).
-menu_cache=$state_dir/menu-cache
 
 # A new session, named $1 (default: the date and time): one line, no
 # surrounding spaces, at most 80 characters. In category $2, if given.
@@ -472,6 +540,12 @@ new)
   fi
   leave_current || exit 1
   new_session "$name" "$category"
+  # A handed-off question says what the session is about from the start: put
+  # it in a category now (unless started in one).
+  if [[ -z $category && -s $first_prompt ]]; then
+    setsid -f "$(readlink -f "$0")" autofile "$(<"$state_dir/session-id")" \
+      "Name: $name"$'\n'"Prompts:"$'\n'"- $(head -c 1500 "$first_prompt")" </dev/null >/dev/null 2>&1 9>&-
+  fi
   ;;
 open)
   claude_only
@@ -525,6 +599,8 @@ if [[ $agent == claude ]]; then
   fi
   # A question is only for the session started for it.
   [[ ${command[1]:-} == first-prompt ]] || rm -f "$first_prompt"
+  # Once Claude is gone, its session is put in a category (see run).
+  command=("$(readlink -f "$0")" run "$(<"$state_dir/session-id")" -- "${command[@]}")
 else
   command=(omarchy-agent --inline)
 fi
