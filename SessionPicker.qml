@@ -450,7 +450,7 @@ Scope {
         }
       }
 
-      // The column's head, level with the search: its name and a New button,
+      // The column's head, level with the search: its name and a + button,
       // which becomes the new category's name while it's typed.
       Item {
         id: sideHead
@@ -481,12 +481,11 @@ Scope {
           readonly property bool lit: naming || newMouse.containsMouse || root.dropIndex === -2
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          width: naming ? parent.width : newRow.implicitWidth + Style.space(20)
+          // Flat like every row here, lit the same way: no border of its own.
+          width: naming ? parent.width : panel.sideRowHeight
           height: panel.sideRowHeight
           radius: Style.cornerRadius
           color: lit ? root.rowColor(true) : "transparent"
-          border.width: lit ? 0 : 1
-          border.color: Qt.rgba(Commons.Color.menu.text.r, Commons.Color.menu.text.g, Commons.Color.menu.text.b, 0.22)
 
           MouseArea {
             id: newMouse
@@ -495,25 +494,15 @@ Scope {
             onClicked: if (!newCategory.naming) root.startEditing("add")
           }
 
-          Row {
-            id: newRow
+          // The same + as New session's, in the categories' icon size.
+          Text {
             visible: !newCategory.naming
             anchors.centerIn: parent
-            spacing: Style.space(6)
-            Text {
-              textFormat: Text.PlainText
-              text: "󰐕"
-              color: newCategory.lit ? Commons.Color.menu.selectedText : Commons.Color.menu.text
-              font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.body
-            }
-            Text {
-              textFormat: Text.PlainText
-              text: "New"
-              color: newCategory.lit ? Commons.Color.menu.selectedText : Commons.Color.menu.text
-              font.family: Style.font.menuFamily
-              font.pixelSize: Style.font.body
-            }
+            textFormat: Text.PlainText
+            text: "󰐕"
+            color: newCategory.lit ? Commons.Color.menu.selectedText : Commons.Color.menu.text
+            font.family: Style.font.menuFamily
+            font.pixelSize: Style.font.title
           }
 
           Text {
