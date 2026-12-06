@@ -66,9 +66,10 @@ session is in one category or none. The line at the foot says what the keys do.
 
 - `Left` goes to the categories, `Up`/`Down` choose one, `Right` or `Enter` goes
   back to its sessions (so `Enter` again starts a new one in it). Or click one.
-- **New category** at the end of the column makes one: type its name, `Enter`.
+- **New** at the top of the column (or `Ctrl + N`, anywhere in the list) makes
+  one: type its name, `Enter`. Drop a session on **New** to put it in a new one.
 - To move a session, drag it onto a category; or press `Ctrl + M` on it (or
-  right-click it), choose a category (or **No category**, or **New category**)
+  right-click it), choose a category (or **No category**; `Ctrl + N` for a new one)
   and press `Enter`.
 - In the categories, `F2` renames and `Delete` deletes (asking first), as do the
   pencil and bin on the row under the pointer. Deleting a category keeps its

@@ -53,11 +53,10 @@ Scope {
     for (var i = 0; i < categories.length; i++)
       rows.push({ key: categories[i].id, name: categories[i].name, icon: "󰉋" })
     if (categories.length > 0) rows.push({ key: "-", name: "No category", icon: "󰉖" })
-    rows.push({ key: "+", name: "New category", icon: "󰐕" })
     return rows
   }
 
-  function isCategory(key) { return key !== "" && key !== "-" && key !== "+" }
+  function isCategory(key) { return key !== "" && key !== "-" }
 
   function categoryName(id) {
     for (var i = 0; i < categories.length; i++) if (categories[i].id === id) return categories[i].name
@@ -170,7 +169,7 @@ Scope {
   function moveSide(step) {
     var first = moving ? 1 : 0
     sideIndex = Math.max(first, Math.min(sideRows.length - 1, sideIndex + step))
-    if (!moving && sideRows[sideIndex].key !== "+") category = sideRows[sideIndex].key
+    if (!moving) category = sideRows[sideIndex].key
   }
 
   // Enter on, or a click on, a row of the categories.
@@ -178,9 +177,7 @@ Scope {
     var row = sideRows[i]
     if (!row) return
     stopAsking()
-    if (row.key === "+") {
-      startEditing("add")
-    } else if (moving) {
+    if (moving) {
       if (row.key === "") return
       fileSession(moving, row.key === "-" ? "" : row.key)
       leaveSide()
@@ -193,7 +190,7 @@ Scope {
   function startEditing(what) {
     stopAsking()
     side = true
-    sideIndex = sideRowOf(what === "add" ? "+" : what)
+    if (what !== "add") sideIndex = sideRowOf(what)
     draft = what === "add" ? "" : categoryName(what)
     editing = what
   }
@@ -251,13 +248,16 @@ Scope {
   }
 
   // A session dropped on row i of the categories.
+  // i is -2 for the New button at the head of the column: a new one for it.
   function drop(s, i) {
-    var row = sideRows[i]
-    if (!row || row.key === "") return
-    if (row.key === "+") {
+    if (i === -2) {
       startMoving(s)
       startEditing("add")
-    } else {
+      return
+    }
+    var row = sideRows[i]
+    if (!row || row.key === "") return
+    {
       fileSession(s, row.key === "-" ? "" : row.key)
     }
   }
@@ -292,6 +292,10 @@ Scope {
         draft = after.slice(0, 40)
         note = ""
       }
+      return true
+    }
+    if (key === Qt.Key_N && (modifiers & Qt.ControlModifier)) {
+      startEditing("add")
       return true
     }
     if (moving) {
@@ -343,7 +347,7 @@ Scope {
     if (editing !== "") return "Type a name · Enter saves · Esc cancels"
     if (moving) return "Move \"" + (moving.title.length > 40 ? moving.title.slice(0, 39) + "…" : moving.title) + "\" to… ↑ ↓ choose · Enter moves · Esc cancels"
     if (side) return isCategory((sideRows[sideIndex] || { key: "" }).key)
-      ? "→ sessions · F2 renames · Delete deletes" : "→ sessions · ↑ ↓ choose · type to search"
+      ? "→ sessions · F2 renames · Delete deletes · Ctrl + N new category" : "→ sessions · ↑ ↓ choose · Ctrl + N new category"
     return index >= pinned ? "← categories · Ctrl + M or drag: move to a category" : "← categories"
   }
 
@@ -446,12 +450,120 @@ Scope {
         }
       }
 
+      // The column's head, level with the search: its name and a New button,
+      // which becomes the new category's name while it's typed.
+      Item {
+        id: sideHead
+        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.margins: panel.padding
+        width: panel.sideWidth
+        height: panel.headerHeight
+
+        Text {
+          visible: root.editing !== "add"
+          anchors.left: parent.left
+          anchors.leftMargin: Style.space(8)
+          anchors.right: newCategory.left
+          anchors.verticalCenter: parent.verticalCenter
+          textFormat: Text.PlainText
+          text: "Categories"
+          color: Commons.Color.menu.text
+          opacity: 0.58
+          font.family: Style.font.menuFamily
+          font.pixelSize: Style.font.body
+          elide: Text.ElideRight
+        }
+
+        Rectangle {
+          id: newCategory
+          readonly property bool naming: root.editing === "add"
+          readonly property bool lit: naming || newMouse.containsMouse || root.dropIndex === -2
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          width: naming ? parent.width : newRow.implicitWidth + Style.space(20)
+          height: panel.sideRowHeight
+          radius: Style.cornerRadius
+          color: lit ? root.rowColor(true) : "transparent"
+          border.width: lit ? 0 : 1
+          border.color: Qt.rgba(Commons.Color.menu.text.r, Commons.Color.menu.text.g, Commons.Color.menu.text.b, 0.22)
+
+          MouseArea {
+            id: newMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            onClicked: if (!newCategory.naming) root.startEditing("add")
+          }
+
+          Row {
+            id: newRow
+            visible: !newCategory.naming
+            anchors.centerIn: parent
+            spacing: Style.space(6)
+            Text {
+              textFormat: Text.PlainText
+              text: "󰐕"
+              color: newCategory.lit ? Commons.Color.menu.selectedText : Commons.Color.menu.text
+              font.family: Style.font.menuFamily
+              font.pixelSize: Style.font.body
+            }
+            Text {
+              textFormat: Text.PlainText
+              text: "New"
+              color: newCategory.lit ? Commons.Color.menu.selectedText : Commons.Color.menu.text
+              font.family: Style.font.menuFamily
+              font.pixelSize: Style.font.body
+            }
+          }
+
+          Text {
+            id: nameIcon
+            visible: newCategory.naming
+            anchors.left: parent.left
+            anchors.leftMargin: Style.space(8)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Style.space(22)
+            horizontalAlignment: Text.AlignHCenter
+            textFormat: Text.PlainText
+            text: "󰉋"
+            color: Commons.Color.menu.selectedText
+            font.family: Style.font.menuFamily
+            font.pixelSize: Style.font.title
+          }
+          Text {
+            visible: newCategory.naming
+            anchors.left: nameIcon.right
+            anchors.leftMargin: Style.space(8)
+            anchors.right: nameButtons.left
+            anchors.rightMargin: Style.space(6)
+            anchors.verticalCenter: parent.verticalCenter
+            textFormat: Text.PlainText
+            text: root.draft === "" ? "Name it" : root.draft + "▏"
+            color: Commons.Color.menu.selectedText
+            opacity: root.draft === "" ? 0.58 : 1
+            font.family: Style.font.menuFamily
+            font.pixelSize: Style.font.body
+            elide: Text.ElideLeft
+          }
+          Row {
+            id: nameButtons
+            visible: newCategory.naming
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(8)
+            anchors.verticalCenter: parent.verticalCenter
+            RowButton { icon: "󰄬"; ink: Commons.Color.menu.selectedText; onClicked: root.commitEditing() }
+            RowButton { icon: "󰅖"; ink: Commons.Color.menu.selectedText; onClicked: root.stopAsking() }
+          }
+        }
+      }
+
       ListView {
         id: sideList
         anchors.left: parent.left
-        anchors.top: parent.top
+        anchors.top: sideHead.bottom
+        anchors.topMargin: panel.spacing
         anchors.bottom: hintText.top
-        anchors.margins: panel.padding
+        anchors.leftMargin: panel.padding
         anchors.bottomMargin: panel.spacing
         width: panel.sideWidth
         clip: true
@@ -468,7 +580,7 @@ Scope {
         id: divider
         anchors.left: sideList.right
         anchors.leftMargin: panel.padding / 2
-        anchors.top: sideList.top
+        anchors.top: sideHead.top
         anchors.bottom: sideList.bottom
         width: 1
         color: Commons.Color.menu.text
@@ -480,7 +592,7 @@ Scope {
         anchors.leftMargin: panel.padding / 2
         anchors.right: parent.right
         anchors.rightMargin: panel.padding
-        anchors.top: sideList.top
+        anchors.top: sideHead.top
         anchors.bottom: sideList.bottom
         spacing: panel.spacing
 
@@ -630,11 +742,11 @@ Scope {
     required property var modelData
     required property int index
     readonly property string key: modelData.key
-    readonly property bool cursor: root.side && root.sideIndex === index
+    readonly property bool cursor: root.side && root.sideIndex === index && root.editing !== "add"
     readonly property bool chosen: root.category === key && !root.moving
     readonly property bool dropHere: root.dragged !== null && root.dropIndex === index && key !== ""
     readonly property bool lit: cursor || dropHere
-    readonly property bool edited: root.editing !== "" && root.editing === (key === "+" ? "add" : key)
+    readonly property bool edited: root.editing !== "" && root.editing === key
     readonly property bool asked: root.confirming !== "" && root.confirming === key
     readonly property bool tools: root.isCategory(key) && !edited && !asked && !root.moving && root.dragged === null
       && root.editing === "" && root.confirming === "" && (hover.hovered || cursor)
@@ -676,7 +788,6 @@ Scope {
       textFormat: Text.PlainText
       text: cat.edited ? root.draft + "▏" : cat.asked ? "Delete?" : cat.modelData.name
       color: cat.ink
-      opacity: cat.key === "+" && !cat.lit && !cat.edited ? 0.58 : 1
       font.family: Style.font.menuFamily
       font.pixelSize: Style.font.body
       elide: cat.edited ? Text.ElideLeft : Text.ElideRight
@@ -714,7 +825,7 @@ Scope {
       }
       // How many sessions it has, of those the search finds.
       Text {
-        visible: cat.key !== "+" && !cat.tools && !cat.asked && !cat.edited
+        visible: !cat.tools && !cat.asked && !cat.edited
         textFormat: Text.PlainText
         text: root.matching(root.filter, cat.key).length
         color: cat.ink
@@ -877,7 +988,9 @@ Scope {
         ghost.x = at.x + Style.space(10)
         ghost.y = at.y + Style.space(10)
         var over = rowMouse.mapToItem(sideList, mouse.x, mouse.y)
-        root.dropIndex = sideList.contains(over) ? sideList.indexAt(over.x, over.y + sideList.contentY) : -1
+        var head = rowMouse.mapToItem(newCategory, mouse.x, mouse.y)
+        root.dropIndex = newCategory.contains(head) ? -2
+          : sideList.contains(over) ? sideList.indexAt(over.x, over.y + sideList.contentY) : -1
       }
       onReleased: {
         if (!wasDragged) return
@@ -885,7 +998,7 @@ Scope {
         root.dragged = null
         root.dropIndex = -1
         // Later: it remakes the rows, this one too.
-        if (s && i >= 0) Qt.callLater(function() { root.drop(s, i) })
+        if (s && (i >= 0 || i === -2)) Qt.callLater(function() { root.drop(s, i) })
       }
       onCanceled: {
         root.dragged = null
