@@ -77,7 +77,7 @@ Scope {
   readonly property bool handoffShown: handoff !== "" && (filter === ""
     || handoff.toLowerCase().indexOf(filter.toLowerCase().trim()) >= 0)
   // The rows always on top: "New session", then any handed-off question.
-  readonly property int pinned: handoffShown ? 2 : 1
+  readonly property int pinned: handoffShown ? 1 : 0
   readonly property int count: pinned + matches.length
 
   function show(payload) {
@@ -102,7 +102,7 @@ Scope {
     dropIndex = -1
     stamp = Qt.formatDateTime(new Date(), "yyyy-MM-dd HH:mm")
     filter = ""
-    index = handoff !== "" ? 1 : 0
+    index = 0
     open = true
     keys.forceActiveFocus()
   }
@@ -113,8 +113,7 @@ Scope {
   onFilterChanged: resetIndex()
   onCategoryChanged: resetIndex()
   function resetIndex() {
-    var handoffToo = handoff !== "" && (filter === "" || handoff.toLowerCase().indexOf(filter.toLowerCase().trim()) >= 0)
-    index = filter === "" ? (handoffToo ? 1 : 0) : (matching(filter, category).length > 0 ? (handoffToo ? 2 : 1) : 0)
+    index = 0
   }
 
   function move(step) {
@@ -125,13 +124,16 @@ Scope {
     Quickshell.execDetached(["env", "AGENT_SIDEBAR_CLASS=" + agentClass, script].concat(args))
   }
 
-  function commit() {
+  // fresh: a new session (the + at the head of the sessions, Ctrl + Enter),
+  // named with what was typed, or the date and time. Enter with nothing
+  // listed does the same.
+  function commit(fresh) {
     if (!open) return
     open = false
     var args = isCategory(category) ? ["new", "--category", category] : ["new"]
-    if (index === 0) {
+    if (fresh || count === 0) {
       run(name === "" ? args : args.concat(["--", name]))
-    } else if (index === 1 && handoffShown) {
+    } else if (index === 0 && handoffShown) {
       run(args.concat(["--handoff"]))
     } else {
       var s = matches[index - pinned]
@@ -243,7 +245,7 @@ Scope {
   function fileSession(s, id) {
     if (s.category === id) return
     sessions = sessions.map(function(o) { return o.id === s.id ? Object.assign({}, o, { category: id }) : o })
-    index = Math.min(index, pinned + matching(filter, category).length - 1)
+    index = Math.max(0, Math.min(index, pinned + matching(filter, category).length - 1))
     run(["category", "file", s.id].concat(id === "" ? [] : [id]))
   }
 
@@ -298,6 +300,10 @@ Scope {
       startEditing("add")
       return true
     }
+    if (enter && (modifiers & Qt.ControlModifier) && !moving) {
+      commit(true)
+      return true
+    }
     if (moving) {
       if (enter) pickSide(sideIndex)
       else if (key === Qt.Key_Escape) leaveSide()
@@ -348,7 +354,9 @@ Scope {
     if (moving) return "Move \"" + (moving.title.length > 40 ? moving.title.slice(0, 39) + "…" : moving.title) + "\" to… ↑ ↓ choose · Enter moves · Esc cancels"
     if (side) return isCategory((sideRows[sideIndex] || { key: "" }).key)
       ? "→ sessions · F2 renames · Delete deletes · Ctrl + N new category" : "→ sessions · ↑ ↓ choose · Ctrl + N new category"
-    return index >= pinned ? "← categories · Ctrl + M or drag: move to a category" : "← categories"
+    if (count === 0) return "Enter starts a new session" + (name === "" ? "" : " \"" + name + "\"") + " · ← categories"
+    return index >= pinned ? "← categories · Ctrl + Enter new session · Ctrl + M or drag: move to a category"
+      : "← categories · Ctrl + Enter new session"
   }
 
   IpcHandler {
@@ -409,7 +417,7 @@ Scope {
     // Room for every session and category, whatever's chosen or searched for,
     // so the card stays the same size.
     readonly property int fullHeight: Math.min(maxHeight, chrome + Math.max(
-      (root.sessions.length + (root.handoff !== "" ? 2 : 1)) * rowHeight, root.sideRows.length * sideRowHeight))
+      (root.sessions.length + (root.handoff !== "" ? 1 : 0)) * rowHeight, root.sideRows.length * sideRowHeight))
 
     Rectangle {
       anchors.fill: parent
@@ -478,31 +486,18 @@ Scope {
         Rectangle {
           id: newCategory
           readonly property bool naming: root.editing === "add"
-          readonly property bool lit: naming || newMouse.containsMouse || root.dropIndex === -2
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
-          // Flat like every row here, lit the same way: no border of its own.
           width: naming ? parent.width : panel.sideRowHeight
           height: panel.sideRowHeight
           radius: Style.cornerRadius
-          color: lit ? root.rowColor(true) : "transparent"
+          color: naming ? root.rowColor(true) : "transparent"
 
-          MouseArea {
-            id: newMouse
-            anchors.fill: parent
-            hoverEnabled: true
-            onClicked: if (!newCategory.naming) root.startEditing("add")
-          }
-
-          // The same + as New session's, in the categories' icon size.
-          Text {
+          PlusButton {
             visible: !newCategory.naming
-            anchors.centerIn: parent
-            textFormat: Text.PlainText
-            text: "󰐕"
-            color: newCategory.lit ? Commons.Color.menu.selectedText : Commons.Color.menu.text
-            font.family: Style.font.menuFamily
-            font.pixelSize: Style.font.title
+            anchors.fill: parent
+            held: root.dropIndex === -2
+            onClicked: root.startEditing("add")
           }
 
           Text {
@@ -585,8 +580,24 @@ Scope {
         anchors.bottom: sideList.bottom
         spacing: panel.spacing
 
-        Text {
+        // The sessions' head: the search, and the same + as the categories'.
+        Item {
           width: parent.width
+          height: panel.headerHeight
+
+        PlusButton {
+          id: newSession
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          width: panel.sideRowHeight
+          height: panel.sideRowHeight
+          onClicked: root.commit(true)
+        }
+
+        Text {
+          anchors.left: parent.left
+          anchors.right: newSession.left
+          anchors.rightMargin: Style.space(6)
           height: panel.headerHeight
           leftPadding: Style.space(8)
           verticalAlignment: Text.AlignVCenter
@@ -598,21 +609,14 @@ Scope {
           font.pixelSize: Style.font.heading
           elide: root.filter ? Text.ElideLeft : Text.ElideRight
         }
+        }
 
         Column {
           width: parent.width
 
           SessionRow {
-            rowIndex: 0
-            icon: "󰐕"
-            label: root.name === "" ? "New session" : "New session: " + root.name
-            detail: (root.isCategory(root.category) ? "In " + root.categoryName(root.category) + ". " : "")
-              + (root.name === "" ? "Named " + root.stamp + "; type to name it" : "Starts a session with this name")
-          }
-
-          SessionRow {
             visible: root.handoffShown
-            rowIndex: 1
+            rowIndex: 0
             icon: "󰁔"
             label: "Start \"" + root.handoff + "\" with your question"
             detail: (root.isCategory(root.category) ? "In " + root.categoryName(root.category) + ". " : "")
@@ -822,6 +826,33 @@ Scope {
         font.family: Style.font.menuFamily
         font.pixelSize: Style.font.bodySmall
       }
+    }
+  }
+
+  // A + at the head of a column: flat, lit like a row under the pointer.
+  component PlusButton: Rectangle {
+    id: plus
+    property bool held: false
+    readonly property bool lit: held || plusMouse.containsMouse
+    signal clicked()
+
+    radius: Style.cornerRadius
+    color: lit ? root.rowColor(true) : "transparent"
+
+    Text {
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: "󰐕"
+      color: plus.lit ? Commons.Color.menu.selectedText : Commons.Color.menu.text
+      font.family: Style.font.menuFamily
+      font.pixelSize: Style.font.title
+    }
+
+    MouseArea {
+      id: plusMouse
+      anchors.fill: parent
+      hoverEnabled: true
+      onClicked: plus.clicked()
     }
   }
 

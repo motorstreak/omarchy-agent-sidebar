@@ -35,16 +35,18 @@ In the sidebar, every key of the Sidebar plugin works as in any other sidebar.
 ## The session list
 
 `Super + Alt + C` lists the sessions the sidebar started, newest first (the
-newest 100, plus every one in a category), with **New session** always on top:
+newest 100, plus every one in a category). Each column has a **+** at its head:
+the categories' makes a category, the sessions' starts a new session.
 
 - The cursor starts in the categories column, on **All sessions** (on the
   waiting question instead, when there is one): `Right` or `Enter` goes to the
-  sessions, and `Enter` again starts a new session named with the date and
-  time. `Escape` there closes the list.
+  sessions. `Escape` there closes the list.
+- The sessions' **+**, or `Ctrl + Enter` anywhere, starts a new session: named
+  with what you've typed in the search, or else the date and time, in the
+  category chosen.
 - Type to search the sessions' names and prompts (every word, any order). The
-  top row becomes **New session: _what you typed_**; pick it to start a session
-  with that name. It's there even when nothing matches. While you type, the
-  best match is highlighted, so `Enter` opens it; `Up` reaches New session.
+  first match is highlighted, so `Enter` opens it; when nothing matches,
+  `Enter` starts a new session with what you typed as its name.
 - Pick a session to go back to it: a running one comes back as it was, one
   that isn't running is resumed.
 - `Up`/`Down` (or `Tab`), `Page Up`/`Page Down` move; `Escape` clears the
@@ -60,12 +62,12 @@ message, and in Claude's `/resume` picker too; renaming one with Claude's
 ### Categories
 
 The column at the left has your categories. The one chosen there is what's
-listed and searched, and a **New session** started there goes in it. The list
+listed and searched, and a new session started there goes in it. The list
 opens with the cursor on **All sessions**, where each session's category is beside its time. A
 session is in one category or none. The line at the foot says what the keys do.
 
 - `Left` goes to the categories, `Up`/`Down` choose one, `Right` or `Enter` goes
-  back to its sessions (so `Enter` again starts a new one in it). Or click one.
+  back to its sessions (`Ctrl + Enter` starts a new one in it). Or click one.
 - **+** at the top of the column (or `Ctrl + N`, anywhere in the list) makes
   one: type its name, `Enter`. Drop a session on **+** to put it in a new one.
 - To move a session, drag it onto a category; or press `Ctrl + M` on it (or
@@ -100,7 +102,7 @@ echo "How do I set the MTU on wg0?" | ~/.config/omarchy/plugins/agent-sidebar/bi
 A menu asks straight away: `Enter` (**Start it now**) opens the new session
 with the question already sent. **Later** (or `Escape`) leaves it waiting: for
 the next hour, the session list offers **Start "NordVPN MTU on wg0" with your
-question** under New session, highlighted, so `Super + Alt + C`, `Enter`
+question** at the top, highlighted, so `Super + Alt + C`, `Enter`
 starts it. `handoff --no-ask NAME` skips the menu.
 
 ## Configure
