@@ -37,7 +37,10 @@ In the sidebar, every key of the Sidebar plugin works as in any other sidebar.
 `Super + Alt + C` lists the sessions the sidebar started, newest first (the
 newest 100, plus every one in a category), with **New session** always on top:
 
-- Press `Enter` straight away for a new session named with the date and time.
+- The cursor starts in the categories column, on **All sessions** (on the
+  waiting question instead, when there is one): `Right` or `Enter` goes to the
+  sessions, and `Enter` again starts a new session named with the date and
+  time. `Escape` there closes the list.
 - Type to search the sessions' names and prompts (every word, any order). The
   top row becomes **New session: _what you typed_**; pick it to start a session
   with that name. It's there even when nothing matches. While you type, the
@@ -58,7 +61,7 @@ message, and in Claude's `/resume` picker too; renaming one with Claude's
 
 The column at the left has your categories. The one chosen there is what's
 listed and searched, and a **New session** started there goes in it. The list
-opens on **All sessions**, where each session's category is beside its time. A
+opens with the cursor on **All sessions**, where each session's category is beside its time. A
 session is in one category or none. The line at the foot says what the keys do.
 
 - `Left` goes to the categories, `Up`/`Down` choose one, `Right` or `Enter` goes

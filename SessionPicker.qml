@@ -93,7 +93,9 @@ Scope {
       return s
     })
     category = ""
-    side = false
+    // The cursor starts in the categories, on All sessions; with a question
+    // waiting to be handed off, it starts on that instead.
+    side = handoff === ""
     sideIndex = 0
     stopAsking()
     moving = null
@@ -300,7 +302,8 @@ Scope {
     }
     if (side) {
       var row = sideRows[sideIndex]
-      if (key === Qt.Key_Escape || key === Qt.Key_Right) side = false
+      if (key === Qt.Key_Escape) cancel()
+      else if (key === Qt.Key_Right) side = false
       else if (enter) pickSide(sideIndex)
       else if (step !== 0) moveSide(step)
       else if (key === Qt.Key_F2 && isCategory(row.key)) startEditing(row.key)
@@ -340,7 +343,7 @@ Scope {
     if (editing !== "") return "Type a name · Enter saves · Esc cancels"
     if (moving) return "Move \"" + (moving.title.length > 40 ? moving.title.slice(0, 39) + "…" : moving.title) + "\" to… ↑ ↓ choose · Enter moves · Esc cancels"
     if (side) return isCategory((sideRows[sideIndex] || { key: "" }).key)
-      ? "→ sessions · F2 renames · Delete deletes" : "→ sessions · ↑ ↓ choose"
+      ? "→ sessions · F2 renames · Delete deletes" : "→ sessions · ↑ ↓ choose · type to search"
     return index >= pinned ? "← categories · Ctrl + M or drag: move to a category" : "← categories"
   }
 
