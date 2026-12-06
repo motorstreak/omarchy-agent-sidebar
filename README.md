@@ -38,10 +38,8 @@ In the sidebar, every key of the Sidebar plugin works as in any other sidebar.
 newest 100, plus every one in a category). The search line at the top of the
 sessions is also the new session: it's chosen until you go down to a session.
 
-- The cursor starts in the categories column, on **All sessions** (on the
-  waiting question instead, when there is one): `Right` goes to the sessions.
-  `Escape` there closes the list.
-- `Enter` on the search line starts a new session, named with what you've
+- The cursor starts on the search line (on the waiting question instead, when
+  there is one). `Enter` on the search line starts a new session, named with what you've
   typed, or else the date and time, in the category chosen. A click on the
   search line does the same.
 - Type to search the sessions' names and prompts (every word, any order); the
@@ -63,7 +61,7 @@ message, and in Claude's `/resume` picker too; renaming one with Claude's
 
 The column at the left has your categories. The one chosen there is what's
 listed and searched, and a new session started there goes in it. The list
-opens with the cursor on **All sessions**, where each session's category is beside its time. A
+opens on **All sessions**, where each session's category is beside its time. A
 session is in one category or none. The line at the foot says what the keys do.
 
 - `Left` goes to the categories, `Up`/`Down` choose one, `Right` or `Enter` goes

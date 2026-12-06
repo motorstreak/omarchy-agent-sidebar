@@ -92,9 +92,7 @@ Scope {
       return s
     })
     category = ""
-    // The cursor starts in the categories, on All sessions; with a question
-    // waiting to be handed off, it starts on that instead.
-    side = handoff === ""
+    side = false
     sideIndex = 0
     stopAsking()
     moving = null
@@ -313,8 +311,7 @@ Scope {
     }
     if (side) {
       var row = sideRows[sideIndex]
-      if (key === Qt.Key_Escape) cancel()
-      else if (key === Qt.Key_Right) side = false
+      if (key === Qt.Key_Escape || key === Qt.Key_Right) side = false
       else if (enter) pickSide(sideIndex)
       else if (step !== 0) moveSide(step)
       else if (key === Qt.Key_F2 && isCategory(row.key)) startEditing(row.key)
