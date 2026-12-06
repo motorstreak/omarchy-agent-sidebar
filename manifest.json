@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "agent-sidebar",
   "name": "Agent Sidebar",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "author": "Navin Samuel",
-  "description": "Your Omarchy default coding agent as a sidebar on one key, with a searchable list of saved Claude Code sessions, in categories of your own, and a + to start a new one. Needs the Sidebar plugin.",
+  "description": "Your Omarchy default coding agent as a sidebar on one key, with a searchable list of saved Claude Code sessions, in categories of your own, and a search line that starts a new one. Needs the Sidebar plugin.",
   "kinds": [
     "service"
   ],

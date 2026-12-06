@@ -102,7 +102,7 @@ Scope {
     dropIndex = -1
     stamp = Qt.formatDateTime(new Date(), "yyyy-MM-dd HH:mm")
     filter = ""
-    index = 0
+    index = handoff !== "" ? 0 : -1
     open = true
     keys.forceActiveFocus()
   }
@@ -112,26 +112,27 @@ Scope {
   // (Worked out afresh: the bindings above may not have caught up yet.)
   onFilterChanged: resetIndex()
   onCategoryChanged: resetIndex()
+  // Nothing chosen (-1) means the search line: Enter starts a new session
+  // there. A waiting question is chosen instead until something is typed.
   function resetIndex() {
-    index = 0
+    index = handoffShown && filter === "" ? 0 : -1
   }
 
   function move(step) {
-    index = Math.max(0, Math.min(count - 1, index + step))
+    index = Math.max(-1, Math.min(count - 1, index + step))
   }
 
   function run(args) {
     Quickshell.execDetached(["env", "AGENT_SIDEBAR_CLASS=" + agentClass, script].concat(args))
   }
 
-  // fresh: a new session (the + at the head of the sessions, Ctrl + Enter),
-  // named with what was typed, or the date and time. Enter with nothing
-  // listed does the same.
+  // A new session when the search line is chosen (or fresh: Ctrl + Enter),
+  // named with what was typed, or the date and time.
   function commit(fresh) {
     if (!open) return
     open = false
     var args = isCategory(category) ? ["new", "--category", category] : ["new"]
-    if (fresh || count === 0) {
+    if (fresh || index < 0 || count === 0) {
       run(name === "" ? args : args.concat(["--", name]))
     } else if (index === 0 && handoffShown) {
       run(args.concat(["--handoff"]))
@@ -245,7 +246,7 @@ Scope {
   function fileSession(s, id) {
     if (s.category === id) return
     sessions = sessions.map(function(o) { return o.id === s.id ? Object.assign({}, o, { category: id }) : o })
-    index = Math.max(0, Math.min(index, pinned + matching(filter, category).length - 1))
+    index = Math.max(-1, Math.min(index, pinned + matching(filter, category).length - 1))
     run(["category", "file", s.id].concat(id === "" ? [] : [id]))
   }
 
@@ -354,9 +355,10 @@ Scope {
     if (moving) return "Move \"" + (moving.title.length > 40 ? moving.title.slice(0, 39) + "…" : moving.title) + "\" to… ↑ ↓ choose · Enter moves · Esc cancels"
     if (side) return isCategory((sideRows[sideIndex] || { key: "" }).key)
       ? "→ sessions · F2 renames · Delete deletes · Ctrl + N new category" : "→ sessions · ↑ ↓ choose · Ctrl + N new category"
-    if (count === 0) return "Enter starts a new session" + (name === "" ? "" : " \"" + name + "\"") + " · ← categories"
-    return index >= pinned ? "← categories · Ctrl + Enter new session · Ctrl + M or drag: move to a category"
-      : "← categories · Ctrl + Enter new session"
+    if (index < 0) return "Enter starts a new session " + (name === "" ? "named " + stamp : "\"" + name + "\"")
+      + (count > 0 ? " · ↓ the sessions" : "") + " · ← categories"
+    return index >= pinned ? "← categories · ↑ new session · Ctrl + M or drag: move to a category"
+      : "← categories · ↑ new session"
   }
 
   IpcHandler {
@@ -580,35 +582,52 @@ Scope {
         anchors.bottom: sideList.bottom
         spacing: panel.spacing
 
-        // The sessions' head: the search, and the same + as the categories'.
-        Item {
+        // The sessions' head: the search, which is also the new session. Chosen
+        // (lit like a row) until Down picks a session; Enter then starts one
+        // named with what's typed. A click on it does the same.
+        Rectangle {
+          id: searchLine
+          readonly property bool chosen: root.index < 0
+          readonly property color ink: chosen ? Commons.Color.menu.selectedText : Commons.Color.menu.text
           width: parent.width
           height: panel.headerHeight
+          radius: Style.cornerRadius
+          color: chosen ? root.rowColor(!root.side) : "transparent"
 
-        PlusButton {
-          id: newSession
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          width: panel.sideRowHeight
-          height: panel.sideRowHeight
-          onClicked: root.commit(true)
-        }
+          MouseArea {
+            anchors.fill: parent
+            onClicked: { root.index = -1; root.commit() }
+          }
 
-        Text {
-          anchors.left: parent.left
-          anchors.right: newSession.left
-          anchors.rightMargin: Style.space(6)
-          height: panel.headerHeight
-          leftPadding: Style.space(8)
-          verticalAlignment: Text.AlignVCenter
-          textFormat: Text.PlainText
-          text: root.filter || (root.isCategory(root.category) ? "Search " + root.categoryName(root.category) + "…" : "Claude sessions…")
-          color: Commons.Color.menu.text
-          opacity: root.filter ? 1 : 0.58
-          font.family: Style.font.menuFamily
-          font.pixelSize: Style.font.heading
-          elide: root.filter ? Text.ElideLeft : Text.ElideRight
-        }
+          Text {
+            anchors.left: parent.left
+            anchors.right: newLabel.left
+            anchors.rightMargin: Style.space(6)
+            height: parent.height
+            leftPadding: Style.space(8)
+            verticalAlignment: Text.AlignVCenter
+            textFormat: Text.PlainText
+            text: root.filter || (root.isCategory(root.category) ? "Search " + root.categoryName(root.category) + ", or name a new session…" : "Search, or name a new session…")
+            color: searchLine.ink
+            opacity: root.filter ? 1 : 0.58
+            font.family: Style.font.menuFamily
+            font.pixelSize: Style.font.heading
+            elide: root.filter ? Text.ElideLeft : Text.ElideRight
+          }
+
+          Text {
+            id: newLabel
+            anchors.right: parent.right
+            anchors.rightMargin: Style.space(10)
+            anchors.verticalCenter: parent.verticalCenter
+            visible: searchLine.chosen
+            textFormat: Text.PlainText
+            text: "↵ new session"
+            color: searchLine.ink
+            opacity: 0.58
+            font.family: Style.font.menuFamily
+            font.pixelSize: Style.font.bodySmall
+          }
         }
 
         Column {

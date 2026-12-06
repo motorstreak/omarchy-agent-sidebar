@@ -35,18 +35,18 @@ In the sidebar, every key of the Sidebar plugin works as in any other sidebar.
 ## The session list
 
 `Super + Alt + C` lists the sessions the sidebar started, newest first (the
-newest 100, plus every one in a category). Each column has a **+** at its head:
-the categories' makes a category, the sessions' starts a new session.
+newest 100, plus every one in a category). The search line at the top of the
+sessions is also the new session: it's chosen until you go down to a session.
 
 - The cursor starts in the categories column, on **All sessions** (on the
-  waiting question instead, when there is one): `Right` or `Enter` goes to the
-  sessions. `Escape` there closes the list.
-- The sessions' **+**, or `Ctrl + Enter` anywhere, starts a new session: named
-  with what you've typed in the search, or else the date and time, in the
-  category chosen.
-- Type to search the sessions' names and prompts (every word, any order). The
-  first match is highlighted, so `Enter` opens it; when nothing matches,
-  `Enter` starts a new session with what you typed as its name.
+  waiting question instead, when there is one): `Right` goes to the sessions.
+  `Escape` there closes the list.
+- `Enter` on the search line starts a new session, named with what you've
+  typed, or else the date and time, in the category chosen. A click on the
+  search line does the same.
+- Type to search the sessions' names and prompts (every word, any order); the
+  list filters as you type. `Down` goes to the sessions, `Enter` opens one; `Up`
+  from the first goes back to the search line.
 - Pick a session to go back to it: a running one comes back as it was, one
   that isn't running is resumed.
 - `Up`/`Down` (or `Tab`), `Page Up`/`Page Down` move; `Escape` clears the
@@ -67,7 +67,7 @@ opens with the cursor on **All sessions**, where each session's category is besi
 session is in one category or none. The line at the foot says what the keys do.
 
 - `Left` goes to the categories, `Up`/`Down` choose one, `Right` or `Enter` goes
-  back to its sessions (`Ctrl + Enter` starts a new one in it). Or click one.
+  back to its sessions (`Enter` again starts a new one in it). Or click one.
 - **+** at the top of the column (or `Ctrl + N`, anywhere in the list) makes
   one: type its name, `Enter`. Drop a session on **+** to put it in a new one.
 - To move a session, drag it onto a category; or press `Ctrl + M` on it (or
