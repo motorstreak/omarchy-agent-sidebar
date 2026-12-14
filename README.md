@@ -108,6 +108,20 @@ the next hour, the session list offers **Start "NordVPN MTU on wg0" with your
 question** at the top, highlighted, so `Super + Alt + C`, `Enter`
 starts it. `handoff --no-ask NAME` skips the menu.
 
+### Sessions on more than one machine
+
+If a `claude-sync` command is on your `PATH`, it keeps sessions the same
+across machines, and a session is open on only one machine at a time. Before
+Claude starts on a session, the sidebar runs `claude-sync open ID DIR`. Claude
+starts only once that succeeds: the machine that has the session open handed
+it over, and the session is up to date here. If it fails, the terminal says
+why and offers `O` to open the session anyway. While Claude runs,
+`claude-sync watch ID DIR PID` hands the session over when another machine
+asks for it. The watcher waits until Claude is idle, then quits it, and the
+terminal shows **Moved to *machine*. Press Enter to take it back.** When
+Claude exits, `claude-sync close ID DIR` uploads the session. Without
+`claude-sync`, none of this runs.
+
 ## Configure
 
 Create `~/.config/omarchy/agent-sidebar.lua` returning the options to change,

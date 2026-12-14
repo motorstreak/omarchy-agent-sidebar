@@ -230,12 +230,56 @@ run)
   # $2), and once it's gone (quit, or its window closed) the session is put
   # in a category in the background (autofile). Closing the window hangs up
   # Claude and this alike; the trap keeps this going to do that.
+  #
+  # With claude-sync (sessions shared between machines through Google Drive),
+  # Claude only starts once the session is up to date here, and on one machine
+  # at a time: claude-sync open asks the machine that has it to hand it over.
+  # When another machine takes it from here, Claude is quit (a running Claude
+  # never reads its session again) and Enter takes it back.
   session=${2:-}
   [[ ${3:-} == -- ]] || exit 1
   shift 3
   trap : HUP TERM
-  "$@"
-  status=$?
+  sync=$(command -v claude-sync || echo "$HOME/.local/bin/claude-sync")
+  [[ -x $sync && $session =~ ^[0-9a-f-]{36}$ ]] || sync=
+  handed=${XDG_RUNTIME_DIR:-/tmp}/claude-sync/handed-$session
+  force=
+  while :; do
+    watcher=
+    if [[ -n $sync ]]; then
+      if ! "$sync" open $force "$session" "$projects"; then
+        printf '\nPress O to open it here anyway, or any other key to close.\n'
+        read -rsn1 key && [[ $key == [oO] ]] || exit 0
+        force=--force
+        continue
+      fi
+      force=
+      clear
+      rm -f "$handed"
+      "$sync" watch "$session" "$projects" $$ </dev/null >/dev/null 2>&1 &
+      watcher=$!
+    fi
+    "$@"
+    status=$?
+    if [[ -n $watcher && -f $handed ]]; then
+      host=$(<"$handed")
+      stty sane 2>/dev/null
+      clear
+      printf 'Handing this session over to %s…\n' "$host"
+      wait "$watcher"
+      rm -f "$handed"
+      clear
+      printf 'Moved to %s.\nPress Enter to take it back.\n' "$host"
+      read -rs || exit 0 # window closed: it's the other machine's now
+      set -- "${claude[@]}" --resume "$session"
+      continue
+    fi
+    [[ -n $watcher ]] && kill "$watcher" 2>/dev/null
+    break
+  done
+  if [[ -n $sync ]]; then
+    setsid -f "$sync" close "$session" "$projects" </dev/null >/dev/null 2>&1 9>&-
+  fi
   if [[ $session =~ ^[0-9a-f-]{36}$ ]]; then
     setsid -f "$(readlink -f "$0")" autofile "$session" </dev/null >/dev/null 2>&1 9>&-
   fi
